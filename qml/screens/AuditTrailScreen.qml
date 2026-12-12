@@ -239,7 +239,6 @@ Item {
     function resetFilters() {
         setRecentDateRange()
         root.selectedUser = "All Users"
-        userFilter.currentText = "All Users"
         root.searchText = ""
         root.activeRemarkFilters = []
         root.todayFilterActive = false
@@ -530,149 +529,11 @@ Item {
                         }
                     }
 
-                    // USER FILTER
-                    Item {
-                        id: userFilter
-
-                        property var model: ["All Users", "Admin", "Supervisor", "Operator"]
-                        property string currentText: "All Users"
-
-                        width: 150 * root.scale
-                        height: 36 * root.scale
-
-                        Rectangle {
-                            anchors.fill: parent
-                            color: "#F0F4FF"
-                            border.color: "#B0BEE0"
-                            border.width: 1
-                            radius: 6 * root.scale
-
-                            Row {
-                                anchors.fill: parent
-                                anchors.leftMargin: 10 * root.scale
-                                anchors.rightMargin: 10 * root.scale
-                                spacing: 6 * root.scale
-
-                                Text {
-                                    width: parent.width - 24 * root.scale
-                                    anchors.verticalCenter: parent.verticalCenter
-
-                                    text: userFilter.currentText
-                                    font.pixelSize: 18 * root.scale
-                                    color: "#1A1A1A"
-                                    elide: Text.ElideRight
-                                }
-
-                                Text {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: "▼"
-                                    font.pixelSize: 12 * root.scale
-                                    color: "#4A5A80"
-                                }
-                            }
-
-                            MouseArea {
-                                anchors.fill: parent
-                                onClicked: popup.open()
-                            }
-                        }
-
-                        Popup {
-                            id: popup
-
-                            y: userFilter.height + (2 * root.scale)
-                            width: userFilter.width
-
-                            padding: 0
-
-                            background: Rectangle {
-                                color: "white"
-                                radius: 6 * root.scale
-                                border.color: "#B0BEE0"
-                                border.width: 1
-                            }
-
-                            contentItem: ListView {
-                                implicitHeight: contentHeight
-                                clip: true
-
-                                model: userFilter.model
-
-                                delegate: Rectangle {
-                                    width: popup.width
-                                    height: 40 * root.scale
-
-                                    color: mouseArea.containsMouse
-                                           ? "#E8EEFF"
-                                           : "white"
-
-                                    Text {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        anchors.left: parent.left
-                                        anchors.leftMargin: 10 * root.scale
-
-                                        text: modelData
-                                        font.pixelSize: 18 * root.scale
-                                        color: "#1A1A1A"
-                                    }
-
-                                    MouseArea {
-                                        id: mouseArea
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-
-                                        onClicked: {
-                                            userFilter.currentText = modelData
-                                            root.selectedUser = modelData
-                                            popup.close()
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // FILTER BUTTON
-                    Rectangle {
-                        width: 150 * root.scale
-                        height: 36 * root.scale
-                        radius: 6 * root.scale
-                        color: root.activeRemarkFilters.length > 0 ? "#1A4DB5" : "#F0F4FF"
-                        border.color: "#B0BEE0"
-                        border.width: 1
-
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.margins: 8 * root.scale
-                            spacing: 6 * root.scale
-
-                            // TEXT
-                            Text {
-                                text: root.activeRemarkFilters.length > 0
-                                      ? "Filters (" + root.activeRemarkFilters.length + ")"
-                                      : "Filters"
-                                font.pixelSize: 18
-                                color: root.activeRemarkFilters.length > 0 ? "#FFFFFF" : "#1A1A1A"
-                                Layout.fillWidth: true
-                                verticalAlignment: Text.AlignVCenter
-                                elide: Text.ElideRight
-                            }
-                        }
-
-                        MouseArea {
-                            id: filterMouse
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            hoverEnabled: true
-                            onClicked: filterPopup.open()
-                        }
-                    }
-
                     Item { Layout.fillWidth: true }
 
                     // ACTION BUTTONS
                     Repeater {
-                        model: ["TODAY", "Create PDF"]
+                        model: ["Create PDF"]
 
                         delegate: Rectangle {
                             width: 100 * root.scale

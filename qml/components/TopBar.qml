@@ -405,9 +405,9 @@ Rectangle {
                     }
                 }
 
-                RamUsageBubble {
-                    id: ramUsageBubble
-                    anchors.verticalCenter: parent.verticalCenter
+                 RamUsageBubble {
+                     id: ramUsageBubble
+                     anchors.verticalCenter: parent.verticalCenter
                 }
             }
         }
