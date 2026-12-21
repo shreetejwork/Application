@@ -501,9 +501,21 @@ Popup {
 
                         selectionPopup.title = "Select Username"
 
-                        selectionPopup.modelData =
+                        var users =
                                 databaseManager.getUsersByRole(
                                     userTypeValue.text)
+
+                        if (userTypeValue.text === "Admin" &&
+                                !databaseManager.isDefaultUserEnabled()) {
+                            var selectableUsers = []
+                            for (var i = 0; i < users.length; i++) {
+                                if (users[i] !== "DefaultUser")
+                                    selectableUsers.push(users[i])
+                            }
+                            users = selectableUsers
+                        }
+
+                        selectionPopup.modelData = users
 
                         selectionPopup.onSelectCallback = function(val) {
 

@@ -10,12 +10,32 @@ Item {
     id: root
     anchors.fill: parent
 
+    property var globalTopBar
+    property bool defaultUserEnabled: databaseManager.isDefaultUserEnabled()
+
     property real baseWidth: 1024
     property real baseHeight: 600
     property real scale: Math.min(width / baseWidth, height / baseHeight)
 
     ParameterAuthorityPopup {
         id: parameterAuthorityPopup
+    }
+
+    function updateDefaultUserEnabled(enabled) {
+        if (!databaseManager.setDefaultUserEnabled(enabled)) {
+            console.error("Failed to update Default User setting.")
+            if (globalTopBar && globalTopBar.showNotification)
+                globalTopBar.showNotification("✗ Failed to update Default User setting")
+            return false
+        }
+
+        defaultUserEnabled = enabled
+        if (globalTopBar && globalTopBar.showNotification)
+            globalTopBar.showNotification(
+                        enabled
+                        ? "✓ Default User enabled"
+                        : "✓ Default User disabled")
+        return true
     }
 
     MachineModelPopup {
@@ -76,6 +96,52 @@ Item {
 
 
                 property real cardWidth: (width - (spacing * 2)) / 3
+
+                // ===== Default User =====
+                Rectangle {
+                    width: flow.cardWidth
+                    height: 120 * root.scale
+                    radius: 16
+                    color: "#FFFFFF"
+                    border.color: "#E5E7EB"
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.margins: 16
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+
+                            Text {
+                                text: "Default User"
+                                font.pixelSize: 20
+                                color: "#111827"
+                            }
+
+                            Text {
+                                text: root.defaultUserEnabled
+                                      ? "Default User On"
+                                      : "Default User Off"
+                                font.pixelSize: 16
+                                color: "#6B7280"
+                            }
+                        }
+
+                        DDButton {
+                            id: defaultUserToggle
+
+                            width: 90 * root.scale
+                            height: 36 * root.scale
+                            toggled: root.defaultUserEnabled
+
+                            onToggleRequested: {
+                                var requestedState = toggled
+                                if (!root.updateDefaultUserEnabled(requestedState))
+                                    toggled = root.defaultUserEnabled
+                            }
+                        }
+                    }
+                }
 
                 // ===== Card 1 =====
                 Rectangle {
@@ -597,7 +663,6 @@ Item {
                         }
                     }
                 }
-                }
 
                 // ===== Defect Card =====
                 Rectangle {
@@ -639,6 +704,8 @@ Item {
                             }
                         }
                     }
+                }
+
                 }
 
                 Item {

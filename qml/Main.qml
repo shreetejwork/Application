@@ -38,6 +38,35 @@ ApplicationWindow {
         }
     }
 
+    CreateUserPopup {
+        id: adminSetupPopup
+
+        adminCreationOnly: true
+        scale: Math.min(root.width / 1024, root.height / 600)
+        globalTopBar: mainTopBar
+    }
+
+    Timer {
+        id: defaultAdminSetupTimer
+
+        interval: 0
+        repeat: false
+
+        onTriggered: {
+            if (databaseManager.isDefaultUserEnabled())
+                return
+
+            var adminCount = databaseManager.countOtherAdminUsers()
+            if (adminCount < 0) {
+                console.error("Could not determine whether an Admin account exists.")
+                return
+            }
+
+            if (adminCount === 0)
+                adminSetupPopup.open()
+        }
+    }
+
 
     // =========================================================
     // DATABASE CONNECTION
@@ -439,6 +468,7 @@ ApplicationWindow {
 
 
         startupTimer.start()
+        defaultAdminSetupTimer.start()
 
 
         GlobalState.setMachineRunning()

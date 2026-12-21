@@ -841,6 +841,10 @@ Popup {
                         var rich = []
                         for (var i = 0; i < users.length; i++) {
                             var name    = users[i]
+                            if (name === "DefaultUser" &&
+                                    !databaseManager.isDefaultUserEnabled())
+                                continue
+
                             var blocked = loginPopup.isUserBlocked(name)
                             var rem     = blocked ? loginPopup.getBlockRemaining(name) : 0
                             rich.push({

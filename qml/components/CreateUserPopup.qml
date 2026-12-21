@@ -22,6 +22,7 @@ Popup {
 
     property string errorText: ""
     property bool hasError: false
+    property bool adminCreationOnly: false
 
     enter: Transition {
         ParallelAnimation {
@@ -78,8 +79,8 @@ Popup {
 
     parent: Overlay.overlay
 
-    modal: false
-    focus: false
+    modal: adminCreationOnly
+    focus: adminCreationOnly
 
     Overlay.modal: Rectangle {
         color: "#66000000"
@@ -105,7 +106,7 @@ Popup {
 
     // ── RESET STATE ──
     onOpened: {
-        userTypeValue.text = "--- Select ---"
+        userTypeValue.text = adminCreationOnly ? "Admin" : "--- Select ---"
         usernameInput.text = ""
         passwordInput.text = ""
 
@@ -139,6 +140,7 @@ Popup {
     Rectangle {
         width: 34 * scale
         height: 34 * scale
+        visible: !createUserPopup.adminCreationOnly
 
         radius: width / 2
 
@@ -332,7 +334,9 @@ Popup {
             spacing: 14 * scale
 
             Text {
-                text: "Create User"
+                text: createUserPopup.adminCreationOnly
+                      ? "Create Admin User"
+                      : "Create User"
 
                 font.pixelSize: createUserTypography.title
 
@@ -380,6 +384,7 @@ Popup {
 
                 MouseArea {
                     anchors.fill: parent
+                    enabled: !createUserPopup.adminCreationOnly
 
                     onClicked: {
 
@@ -570,7 +575,8 @@ Popup {
                     onAccepted: {
 
                         GlobalState.loginKeyboardRequest = false
-                        createUserPopup.close()
+                        if (!createUserPopup.adminCreationOnly)
+                            createUserPopup.close()
                     }
 
                     onActiveFocusChanged: {
@@ -858,7 +864,9 @@ Popup {
 
                         onClicked: {
 
-                            userTypeValue.text = "--- Select ---"
+                            userTypeValue.text = createUserPopup.adminCreationOnly
+                                    ? "Admin"
+                                    : "--- Select ---"
 
                             usernameInput.text = ""
                             passwordInput.text = ""

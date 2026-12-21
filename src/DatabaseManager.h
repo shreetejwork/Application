@@ -42,6 +42,12 @@ public:
 
     Q_INVOKABLE bool isPasswordValid(const QString &password) const;
 
+    Q_INVOKABLE bool isDefaultUserEnabled() const;
+
+    Q_INVOKABLE bool setDefaultUserEnabled(bool enabled);
+
+    Q_INVOKABLE int countOtherAdminUsers() const;
+
     Q_INVOKABLE bool validateLogin(
         const QString &role,
         const QString &username,

@@ -123,6 +123,26 @@ void DatabaseManager::createTables()
         );
     )");
 
+    if (!query.exec(R"(
+        CREATE TABLE IF NOT EXISTS appsettings (
+            setting_key TEXT PRIMARY KEY,
+            setting_value TEXT NOT NULL
+        );
+    )"))
+    {
+        qCritical() << "Failed to create appsettings table:"
+                    << query.lastError().text();
+    }
+
+    if (!query.exec(
+            "INSERT OR IGNORE INTO appsettings "
+            "(setting_key, setting_value) "
+            "VALUES ('default_user_enabled', '1')"))
+    {
+        qCritical() << "Failed to initialize default user setting:"
+                    << query.lastError().text();
+    }
+
 
 
     // Machine Info
@@ -362,43 +382,46 @@ void DatabaseManager::createTables()
 
 
 
-    // Create default admin user if it doesn't exist
-    QSqlQuery checkUser;
-    checkUser.prepare(
-        "SELECT COUNT(*) FROM usertable WHERE username = ?");
-
-    checkUser.addBindValue("DefaultUser");
-
-    if (checkUser.exec() && checkUser.next())
+    // Create default admin user if it is enabled and doesn't exist.
+    if (isDefaultUserEnabled())
     {
-        if (checkUser.value(0).toInt() == 0)
+        QSqlQuery checkUser;
+        checkUser.prepare(
+            "SELECT COUNT(*) FROM usertable WHERE username = ?");
+
+        checkUser.addBindValue("DefaultUser");
+
+        if (checkUser.exec() && checkUser.next())
         {
-            QSqlQuery insertDefaultUser;
-
-            insertDefaultUser.prepare(
-                "INSERT INTO usertable "
-                "(fpid, id, username, password, role, password_expiry_date) "
-                "VALUES (?, ?, ?, ?, ?, ?)");
-
-            insertDefaultUser.addBindValue("0000");
-            insertDefaultUser.addBindValue("001");
-            insertDefaultUser.addBindValue("DefaultUser");
-            insertDefaultUser.addBindValue("00000");
-            insertDefaultUser.addBindValue("Admin");
-
-            insertDefaultUser.addBindValue(
-                QDate::currentDate()
-                    .addDays(90)
-                    .toString(Qt::ISODate));
-
-            if (!insertDefaultUser.exec())
+            if (checkUser.value(0).toInt() == 0)
             {
-                qDebug() << "Failed to create default admin:"
-                         << insertDefaultUser.lastError().text();
-            }
-            else
-            {
-                qDebug() << "Default admin user created.";
+                QSqlQuery insertDefaultUser;
+
+                insertDefaultUser.prepare(
+                    "INSERT INTO usertable "
+                    "(fpid, id, username, password, role, password_expiry_date) "
+                    "VALUES (?, ?, ?, ?, ?, ?)");
+
+                insertDefaultUser.addBindValue("0000");
+                insertDefaultUser.addBindValue("001");
+                insertDefaultUser.addBindValue("DefaultUser");
+                insertDefaultUser.addBindValue("00000");
+                insertDefaultUser.addBindValue("Admin");
+
+                insertDefaultUser.addBindValue(
+                    QDate::currentDate()
+                        .addDays(90)
+                        .toString(Qt::ISODate));
+
+                if (!insertDefaultUser.exec())
+                {
+                    qDebug() << "Failed to create default admin:"
+                             << insertDefaultUser.lastError().text();
+                }
+                else
+                {
+                    qDebug() << "Default admin user created.";
+                }
             }
         }
     }
@@ -1038,9 +1061,11 @@ bool DatabaseManager::deleteUser(
             "SELECT COUNT(*) "
             "FROM usertable "
             "WHERE role = 'Admin' "
-            "AND username != ?");
+            "AND username != ? "
+            "AND (? = 1 OR username != 'DefaultUser')");
 
         query.addBindValue(username);
+        query.addBindValue(isDefaultUserEnabled() ? 1 : 0);
 
         if (!query.exec() || !query.next())
         {
@@ -1147,6 +1172,63 @@ bool DatabaseManager::isPasswordValid(const QString &password) const
     return hasUppercase && hasDigit && hasSpecialCharacter;
 }
 
+bool DatabaseManager::isDefaultUserEnabled() const
+{
+    QSqlQuery query;
+    query.prepare(
+        "SELECT setting_value FROM appsettings "
+        "WHERE setting_key = ?");
+    query.addBindValue(QStringLiteral("default_user_enabled"));
+
+    if (!query.exec() || !query.next())
+    {
+        qWarning() << "Failed to read default user setting:"
+                   << query.lastError().text();
+        return false;
+    }
+
+    return query.value(0).toString() == QStringLiteral("1");
+}
+
+bool DatabaseManager::setDefaultUserEnabled(bool enabled)
+{
+    QSqlQuery query;
+    query.prepare(
+        "UPDATE appsettings "
+        "SET setting_value = ? "
+        "WHERE setting_key = ?");
+    query.addBindValue(enabled ? QStringLiteral("1") : QStringLiteral("0"));
+    query.addBindValue(QStringLiteral("default_user_enabled"));
+
+    if (!query.exec() || query.numRowsAffected() == 0)
+    {
+        qWarning() << "Failed to update default user setting:"
+                   << query.lastError().text();
+        return false;
+    }
+
+    return true;
+}
+
+int DatabaseManager::countOtherAdminUsers() const
+{
+    QSqlQuery query;
+    query.prepare(
+        "SELECT COUNT(*) FROM usertable "
+        "WHERE role = ? AND username != ?");
+    query.addBindValue(QStringLiteral("Admin"));
+    query.addBindValue(QStringLiteral("DefaultUser"));
+
+    if (!query.exec() || !query.next())
+    {
+        qWarning() << "Failed to count non-default Admin users:"
+                   << query.lastError().text();
+        return -1;
+    }
+
+    return query.value(0).toInt();
+}
+
 QStringList DatabaseManager::getUsersByRole(const QString &role)
 {
     QStringList users;
@@ -1180,6 +1262,13 @@ bool DatabaseManager::validateLogin(
     const QString &username,
     const QString &password)
 {
+    if (role == QStringLiteral("Admin")
+        && username == QStringLiteral("DefaultUser")
+        && !isDefaultUserEnabled())
+    {
+        return false;
+    }
+
     QSqlQuery query;
 
     query.prepare(
