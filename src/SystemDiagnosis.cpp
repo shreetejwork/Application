@@ -1,4 +1,7 @@
 #include "SystemDiagnosis.h"
+#include <QDir>
+#include <QFile>
+#include <QDebug>
 #include <QProcess>
 #include <QRegularExpression>
 
@@ -20,6 +23,127 @@ double SystemDiagnosis::inputVoltageValue() const { return m_inputVoltageValue; 
 bool SystemDiagnosis::undervoltageDetected() const { return m_undervoltageDetected; }
 bool SystemDiagnosis::undervoltageOccurred() const { return m_undervoltageOccurred; }
 bool SystemDiagnosis::voltageStatusAvailable() const { return m_voltageStatusAvailable; }
+int SystemDiagnosis::displayBrightness() const { return m_displayBrightness; }
+bool SystemDiagnosis::displayBrightnessAvailable() const { return m_displayBrightnessAvailable; }
+QString SystemDiagnosis::displayBrightnessStatus() const { return m_displayBrightnessStatus; }
+
+static bool readIntegerFile(const QString &path, int &value)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return false;
+
+    bool ok = false;
+    value = QString::fromLatin1(file.readAll()).trimmed().toInt(&ok);
+    return ok;
+}
+
+bool SystemDiagnosis::refreshDisplayBrightness()
+{
+#ifdef Q_OS_LINUX
+    const QDir backlightDirectory(QStringLiteral("/sys/class/backlight"));
+    const QStringList devices =
+        backlightDirectory.entryList(
+            QDir::Dirs | QDir::NoDotAndDotDot,
+            QDir::Name);
+
+    for (const QString &device : devices)
+    {
+        const QString devicePath = backlightDirectory.filePath(device);
+        const QString brightnessFile =
+            QDir(devicePath).filePath(QStringLiteral("brightness"));
+        const QString maxBrightnessFile =
+            QDir(devicePath).filePath(QStringLiteral("max_brightness"));
+
+        int currentBrightness = 0;
+        int maxBrightness = 0;
+        if (!readIntegerFile(brightnessFile, currentBrightness)
+            || !readIntegerFile(maxBrightnessFile, maxBrightness)
+            || maxBrightness <= 0)
+        {
+            continue;
+        }
+
+        m_displayBrightnessFilePath = brightnessFile;
+        m_maxDisplayBrightness = maxBrightness;
+        m_displayBrightness = qBound(
+            0,
+            qRound(currentBrightness * 100.0 / maxBrightness),
+            100);
+        m_displayBrightnessAvailable = true;
+        m_displayBrightnessStatus = QStringLiteral("Display brightness control ready");
+        emit displayBrightnessChanged();
+        return true;
+    }
+
+    m_displayBrightnessFilePath.clear();
+    m_maxDisplayBrightness = 0;
+    m_displayBrightnessAvailable = false;
+    m_displayBrightnessStatus =
+        QStringLiteral("No adjustable backlight detected on this display");
+#else
+    m_displayBrightnessFilePath.clear();
+    m_maxDisplayBrightness = 0;
+    m_displayBrightnessAvailable = false;
+    m_displayBrightnessStatus =
+        QStringLiteral("Display brightness control is available on Raspberry Pi only");
+#endif
+
+    emit displayBrightnessChanged();
+    return false;
+}
+
+bool SystemDiagnosis::setDisplayBrightness(int percent)
+{
+    if (percent < 0 || percent > 100)
+    {
+        m_displayBrightnessStatus =
+            QStringLiteral("Brightness must be between 0 and 100 percent");
+        emit displayBrightnessChanged();
+        return false;
+    }
+
+    if (m_displayBrightnessFilePath.isEmpty()
+        && !refreshDisplayBrightness())
+    {
+        return false;
+    }
+
+    const qint64 hardwareValue =
+        (static_cast<qint64>(percent) * m_maxDisplayBrightness + 50) / 100;
+    QFile brightnessFile(m_displayBrightnessFilePath);
+    if (!brightnessFile.open(QIODevice::WriteOnly))
+    {
+        m_displayBrightnessStatus =
+            QStringLiteral("Cannot write display brightness: %1")
+                .arg(brightnessFile.errorString());
+        qWarning() << m_displayBrightnessStatus;
+        emit displayBrightnessChanged();
+        return false;
+    }
+
+    const QByteArray value = QByteArray::number(hardwareValue);
+    if (brightnessFile.write(value) != value.size())
+    {
+        m_displayBrightnessStatus =
+            QStringLiteral("Failed to write display brightness: %1")
+                .arg(brightnessFile.errorString());
+        qWarning() << m_displayBrightnessStatus;
+        emit displayBrightnessChanged();
+        return false;
+    }
+
+    int actualBrightness = static_cast<int>(hardwareValue);
+    readIntegerFile(m_displayBrightnessFilePath, actualBrightness);
+    m_displayBrightness = qBound(
+        0,
+        qRound(actualBrightness * 100.0 / m_maxDisplayBrightness),
+        100);
+    m_displayBrightnessStatus =
+        QStringLiteral("Display brightness set to %1%").arg(m_displayBrightness);
+    emit displayBrightnessChanged();
+    return true;
+}
 
 // ===== HELPER: run a bash command and return trimmed stdout =====
 static QString runCommand(const QString &cmd)

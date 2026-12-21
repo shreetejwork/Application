@@ -33,6 +33,7 @@ Item {
     // =====================================================
 
     Component.onCompleted: {
+        SystemDiag.refreshDisplayBrightness()
         openAnimation.start()
     }
 
@@ -210,6 +211,68 @@ Item {
                     Layout.fillWidth: true
                     height: 1
                     color:  "#D8DFF0"
+                }
+
+                // ── DISPLAY BRIGHTNESS ───────────────────────────────
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 88 * root.scale
+                    radius: 14 * root.scale
+                    color: "#FFFFFF"
+                    border.color: "#D8DFF0"
+                    border.width: 1
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.margins: 16 * root.scale
+                        spacing: 16 * root.scale
+
+                        ColumnLayout {
+                            Layout.preferredWidth: 190 * root.scale
+                            spacing: 4 * root.scale
+
+                            Text {
+                                text: "Display Brightness"
+                                font.pixelSize: diagnosisTypography.body
+                                color: "#1A1A2E"
+                            }
+
+                            Text {
+                                text: SystemDiag.displayBrightnessStatus
+                                font.pixelSize: diagnosisTypography.caption
+                                color: SystemDiag.displayBrightnessAvailable
+                                       ? "#6B7280"
+                                       : "#B42318"
+                                wrapMode: Text.WordWrap
+                                Layout.fillWidth: true
+                            }
+                        }
+
+                        Slider {
+                            id: brightnessSlider
+                            Layout.fillWidth: true
+                            from: 0
+                            to: 100
+                            stepSize: 1
+                            enabled: SystemDiag.displayBrightnessAvailable
+                            value: SystemDiag.displayBrightness
+
+                            onMoved: {
+                                if (!SystemDiag.setDisplayBrightness(Math.round(value)))
+                                    value = SystemDiag.displayBrightness
+                            }
+                        }
+
+                        Text {
+                            text: SystemDiag.displayBrightnessAvailable
+                                  ? SystemDiag.displayBrightness + "%"
+                                  : "--"
+                            font.pixelSize: diagnosisTypography.body
+                            color: "#1A4DB5"
+                            horizontalAlignment: Text.AlignRight
+                            Layout.preferredWidth: 48 * root.scale
+                        }
+                    }
                 }
 
                 // ── CARDS GRID ────────────────────────────────────────

@@ -2,10 +2,15 @@
 #define SYSTEMDIAGNOSIS_H
 
 #include <QObject>
+#include <QString>
 
 class SystemDiagnosis : public QObject
 {
     Q_OBJECT
+
+    Q_PROPERTY(int displayBrightness READ displayBrightness NOTIFY displayBrightnessChanged)
+    Q_PROPERTY(bool displayBrightnessAvailable READ displayBrightnessAvailable NOTIFY displayBrightnessChanged)
+    Q_PROPERTY(QString displayBrightnessStatus READ displayBrightnessStatus NOTIFY displayBrightnessChanged)
 
     Q_PROPERTY(QString ramUsage        READ ramUsage        NOTIFY dataChanged)
     Q_PROPERTY(QString memoryUsage     READ memoryUsage     NOTIFY dataChanged)
@@ -39,11 +44,17 @@ public:
     bool    undervoltageDetected() const;
     bool    undervoltageOccurred() const;
     bool    voltageStatusAvailable() const;
+    int     displayBrightness() const;
+    bool    displayBrightnessAvailable() const;
+    QString displayBrightnessStatus() const;
 
     Q_INVOKABLE void update();
+    Q_INVOKABLE bool refreshDisplayBrightness();
+    Q_INVOKABLE bool setDisplayBrightness(int percent);
 
 signals:
     void dataChanged();
+    void displayBrightnessChanged();
 
 private:
     QString m_ram;
@@ -62,6 +73,11 @@ private:
     bool    m_undervoltageDetected = false;
     bool    m_undervoltageOccurred = false;
     bool    m_voltageStatusAvailable = false;
+    int     m_displayBrightness = 0;
+    int     m_maxDisplayBrightness = 0;
+    bool    m_displayBrightnessAvailable = false;
+    QString m_displayBrightnessStatus;
+    QString m_displayBrightnessFilePath;
 };
 
 #endif
