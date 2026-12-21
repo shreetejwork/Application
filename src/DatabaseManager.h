@@ -40,6 +40,8 @@ public:
         const QString &username,
         const QString &newPassword);
 
+    Q_INVOKABLE bool isPasswordValid(const QString &password) const;
+
     Q_INVOKABLE bool validateLogin(
         const QString &role,
         const QString &username,

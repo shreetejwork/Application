@@ -701,9 +701,9 @@ Popup {
                                 return
                             }
 
-                            if (passwordInput.text.length < 4) {
+                            if (!databaseManager.isPasswordValid(passwordInput.text)) {
                                 createUserPopup.errorText =
-                                        "Password must be at least 4 characters."
+                                        "Password must be at least 6 characters and include an uppercase letter, a number, and a special character."
                                 createUserPopup.hasError = true
                                 return
                             }

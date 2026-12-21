@@ -794,6 +794,12 @@ bool DatabaseManager::insertUser(
     const QString &password,
     const QString &role)
 {
+    if (!isPasswordValid(password))
+    {
+        qDebug() << "User creation rejected: password does not meet requirements.";
+        return false;
+    }
+
     QSqlQuery checkQuery;
 
     checkQuery.prepare(
@@ -1076,6 +1082,12 @@ bool DatabaseManager::updatePassword(
     const QString &username,
     const QString &newPassword)
 {
+    if (!isPasswordValid(newPassword))
+    {
+        qDebug() << "Password update rejected: password does not meet requirements.";
+        return false;
+    }
+
     QSqlQuery query;
 
     query.prepare(
@@ -1112,6 +1124,27 @@ bool DatabaseManager::updatePassword(
              << username;
 
     return true;
+}
+
+bool DatabaseManager::isPasswordValid(const QString &password) const
+{
+    if (password.size() < 6)
+        return false;
+
+    bool hasUppercase = false;
+    bool hasDigit = false;
+    bool hasSpecialCharacter = false;
+
+    for (const QChar character : password)
+    {
+        hasUppercase = hasUppercase || character.isUpper();
+        hasDigit = hasDigit || character.isDigit();
+        hasSpecialCharacter = hasSpecialCharacter
+                              || (!character.isLetterOrNumber()
+                                  && !character.isSpace());
+    }
+
+    return hasUppercase && hasDigit && hasSpecialCharacter;
 }
 
 QStringList DatabaseManager::getUsersByRole(const QString &role)

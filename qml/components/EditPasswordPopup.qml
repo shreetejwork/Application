@@ -13,6 +13,8 @@ Popup {
     id: editPasswordPopup
 
     property var globalTopBar
+    property string errorText: ""
+    property bool hasError: false
 
     enter: Transition {
         ParallelAnimation {
@@ -124,6 +126,8 @@ Popup {
 
         newPasswordInput.text = ""
         confirmPasswordInput.text = ""
+        errorText = ""
+        hasError = false
 
         GlobalState.loginKeyboardRequest = false
         GlobalState.activeInputField = null
@@ -556,6 +560,11 @@ Popup {
                         confirmPasswordInput.forceActiveFocus()
                     }
 
+                    onTextChanged: {
+                        editPasswordPopup.errorText = ""
+                        editPasswordPopup.hasError = false
+                    }
+
                     onActiveFocusChanged: {
 
                         if (activeFocus) {
@@ -692,6 +701,11 @@ Popup {
                         editPasswordPopup.close()
                     }
 
+                    onTextChanged: {
+                        editPasswordPopup.errorText = ""
+                        editPasswordPopup.hasError = false
+                    }
+
                     onActiveFocusChanged: {
 
                         if (activeFocus) {
@@ -781,6 +795,16 @@ Popup {
                 }
             }
 
+            Text {
+                Layout.fillWidth: true
+
+                text: editPasswordPopup.errorText
+                color: "#FF3B30"
+                font.pixelSize: editPwdTypography.bodySmall
+                visible: editPasswordPopup.hasError
+                wrapMode: Text.WordWrap
+            }
+
             // BUTTONS
 
             Row {
@@ -819,15 +843,11 @@ Popup {
                                 return
                             }
 
-                            if (newPasswordInput.text.length < 4)
+                            if (!databaseManager.isPasswordValid(newPasswordInput.text))
                             {
-                                if (editPasswordPopup.globalTopBar &&
-                                        editPasswordPopup.globalTopBar.showNotification)
-                                {
-                                    editPasswordPopup.globalTopBar.showNotification(
-                                        "✗ Password must be at least 4 characters"
-                                    )
-                                }
+                                editPasswordPopup.errorText =
+                                        "Password must be at least 6 characters and include an uppercase letter, a number, and a special character."
+                                editPasswordPopup.hasError = true
                                 return
                             }
 
@@ -955,6 +975,8 @@ Popup {
 
                             newPasswordInput.text = ""
                             confirmPasswordInput.text = ""
+                            editPasswordPopup.errorText = ""
+                            editPasswordPopup.hasError = false
 
                             editPasswordPopup.clearRequested()
                         }
