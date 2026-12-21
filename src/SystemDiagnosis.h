@@ -57,6 +57,14 @@ signals:
     void displayBrightnessChanged();
 
 private:
+    enum class BrightnessBackend
+    {
+        None,
+        Sysfs,
+        DdcUtil,
+        Xrandr
+    };
+
     QString m_ram;
     QString m_mem;
     QString m_temp;
@@ -78,6 +86,11 @@ private:
     bool    m_displayBrightnessAvailable = false;
     QString m_displayBrightnessStatus;
     QString m_displayBrightnessFilePath;
+    QString m_xrandrOutputName;
+    QString m_ddcutilPath;
+    QString m_xrandrPath;
+    BrightnessBackend m_brightnessBackend = BrightnessBackend::None;
+    int m_ddcDisplayNumber = 0;
 };
 
 #endif

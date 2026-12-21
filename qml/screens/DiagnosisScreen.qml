@@ -258,8 +258,12 @@ Item {
                             value: SystemDiag.displayBrightness
 
                             onMoved: {
-                                if (!SystemDiag.setDisplayBrightness(Math.round(value)))
-                                    value = SystemDiag.displayBrightness
+                                brightnessApplyTimer.restart()
+                            }
+
+                            onPressedChanged: {
+                                if (!pressed)
+                                    brightnessApplyTimer.start()
                             }
                         }
 
@@ -272,6 +276,18 @@ Item {
                             horizontalAlignment: Text.AlignRight
                             Layout.preferredWidth: 48 * root.scale
                         }
+                    }
+                }
+
+                Timer {
+                    id: brightnessApplyTimer
+                    interval: 200
+                    repeat: false
+
+                    onTriggered: {
+                        SystemDiag.setDisplayBrightness(
+                                    Math.round(brightnessSlider.value))
+                        brightnessSlider.value = SystemDiag.displayBrightness
                     }
                 }
 

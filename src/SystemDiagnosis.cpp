@@ -1,9 +1,11 @@
 #include "SystemDiagnosis.h"
+#include <QHash>
 #include <QDir>
 #include <QFile>
 #include <QDebug>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QStandardPaths>
 
 SystemDiagnosis::SystemDiagnosis(QObject *parent) : QObject(parent) {}
 
@@ -38,9 +40,199 @@ static bool readIntegerFile(const QString &path, int &value)
     return ok;
 }
 
+static bool runUtility(
+    const QString &program,
+    const QStringList &arguments,
+    int timeoutMs,
+    QString &standardOutput,
+    QString &errorMessage)
+{
+    QProcess process;
+    process.start(program, arguments);
+
+    if (!process.waitForStarted(2000))
+    {
+        errorMessage = process.errorString();
+        return false;
+    }
+
+    if (!process.waitForFinished(timeoutMs))
+    {
+        process.kill();
+        process.waitForFinished();
+        errorMessage = QStringLiteral("Command timed out");
+        return false;
+    }
+
+    standardOutput = QString::fromLocal8Bit(process.readAllStandardOutput());
+    errorMessage = QString::fromLocal8Bit(process.readAllStandardError()).trimmed();
+    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0)
+    {
+        if (errorMessage.isEmpty())
+            errorMessage = QStringLiteral("Command failed");
+        return false;
+    }
+
+    return true;
+}
+
+static bool readDdcBrightness(
+    const QString &ddcutilPath,
+    int displayNumber,
+    int &current,
+    int &maximum,
+    QString &errorMessage)
+{
+    QString output;
+    if (!runUtility(
+            ddcutilPath,
+            {QStringLiteral("--display"), QString::number(displayNumber),
+             QStringLiteral("getvcp"), QStringLiteral("10")},
+            5000,
+            output,
+            errorMessage))
+    {
+        return false;
+    }
+
+    const QRegularExpression currentPattern(
+        QStringLiteral("current\\s+value\\s*[:=]\\s*(\\d+)"),
+        QRegularExpression::CaseInsensitiveOption);
+    const QRegularExpression maximumPattern(
+        QStringLiteral("max(?:imum)?\\s+value\\s*[:=]\\s*(\\d+)"),
+        QRegularExpression::CaseInsensitiveOption);
+    const auto currentMatch = currentPattern.match(output);
+    const auto maximumMatch = maximumPattern.match(output);
+    if (!currentMatch.hasMatch() || !maximumMatch.hasMatch())
+    {
+        errorMessage = QStringLiteral("Monitor did not report DDC/CI brightness values");
+        return false;
+    }
+
+    current = currentMatch.captured(1).toInt();
+    maximum = maximumMatch.captured(1).toInt();
+    if (maximum <= 0)
+    {
+        errorMessage = QStringLiteral("Monitor reported an invalid DDC/CI brightness range");
+        return false;
+    }
+
+    return true;
+}
+
+static bool findDdcBrightness(
+    const QString &ddcutilPath,
+    int &displayNumber,
+    int &current,
+    int &maximum,
+    QString &errorMessage)
+{
+    QString output;
+    if (!runUtility(
+            ddcutilPath,
+            {QStringLiteral("detect"), QStringLiteral("--brief")},
+            7000,
+            output,
+            errorMessage))
+    {
+        return false;
+    }
+
+    const QRegularExpression displayPattern(
+        QStringLiteral("Display\\s+(\\d+)"),
+        QRegularExpression::CaseInsensitiveOption);
+    auto matches = displayPattern.globalMatch(output);
+    while (matches.hasNext())
+    {
+        const int candidate = matches.next().captured(1).toInt();
+        if (readDdcBrightness(
+                ddcutilPath,
+                candidate,
+                current,
+                maximum,
+                errorMessage))
+        {
+            displayNumber = candidate;
+            return true;
+        }
+    }
+
+    if (errorMessage.isEmpty())
+        errorMessage = QStringLiteral("No DDC/CI monitor detected");
+    return false;
+}
+
+static bool findXrandrOutput(
+    const QString &xrandrPath,
+    QString &outputName,
+    double &brightness,
+    QString &errorMessage)
+{
+    QString output;
+    if (!runUtility(
+            xrandrPath,
+            {QStringLiteral("--verbose")},
+            4000,
+            output,
+            errorMessage))
+    {
+        return false;
+    }
+
+    const QRegularExpression outputPattern(
+        QStringLiteral("^(\\S+)\\s+(connected|disconnected)\\b(.*)$"));
+    const QRegularExpression brightnessPattern(
+        QStringLiteral("^\\s*Brightness:\\s*(\\d+(?:\\.\\d+)?)\\s*$"));
+    QString firstConnected;
+    QString primaryOutput;
+    QString currentOutput;
+    QHash<QString, double> outputBrightness;
+
+    const QStringList lines = output.split(QLatin1Char('\n'));
+    for (const QString &line : lines)
+    {
+        const auto outputMatch = outputPattern.match(line);
+        if (outputMatch.hasMatch())
+        {
+            currentOutput.clear();
+            if (outputMatch.captured(2) == QStringLiteral("connected"))
+            {
+                currentOutput = outputMatch.captured(1);
+                if (firstConnected.isEmpty())
+                    firstConnected = currentOutput;
+                if (outputMatch.captured(3).contains(
+                        QRegularExpression(QStringLiteral("\\bprimary\\b"))))
+                {
+                    primaryOutput = currentOutput;
+                }
+            }
+            continue;
+        }
+
+        const auto brightnessMatch = brightnessPattern.match(line);
+        if (!currentOutput.isEmpty() && brightnessMatch.hasMatch())
+            outputBrightness.insert(currentOutput, brightnessMatch.captured(1).toDouble());
+    }
+
+    outputName = primaryOutput.isEmpty() ? firstConnected : primaryOutput;
+    if (outputName.isEmpty())
+    {
+        errorMessage = QStringLiteral("No connected X11 display found");
+        return false;
+    }
+
+    brightness = outputBrightness.value(outputName, 1.0);
+    return true;
+}
+
 bool SystemDiagnosis::refreshDisplayBrightness()
 {
 #ifdef Q_OS_LINUX
+    m_brightnessBackend = BrightnessBackend::None;
+    m_displayBrightnessFilePath.clear();
+    m_xrandrOutputName.clear();
+    m_maxDisplayBrightness = 0;
+
     const QDir backlightDirectory(QStringLiteral("/sys/class/backlight"));
     const QStringList devices =
         backlightDirectory.entryList(
@@ -71,17 +263,85 @@ bool SystemDiagnosis::refreshDisplayBrightness()
             qRound(currentBrightness * 100.0 / maxBrightness),
             100);
         m_displayBrightnessAvailable = true;
+        m_brightnessBackend = BrightnessBackend::Sysfs;
         m_displayBrightnessStatus = QStringLiteral("Display brightness control ready");
         emit displayBrightnessChanged();
         return true;
     }
 
-    m_displayBrightnessFilePath.clear();
-    m_maxDisplayBrightness = 0;
+    m_ddcutilPath = QStandardPaths::findExecutable(QStringLiteral("ddcutil"));
+    QString ddcError;
+    int displayNumber = 0;
+    int currentBrightness = 0;
+    int maxBrightness = 0;
+    if (!m_ddcutilPath.isEmpty()
+        && findDdcBrightness(
+            m_ddcutilPath,
+            displayNumber,
+            currentBrightness,
+            maxBrightness,
+            ddcError))
+    {
+        m_ddcDisplayNumber = displayNumber;
+        m_maxDisplayBrightness = maxBrightness;
+        m_displayBrightness = qBound(
+            0,
+            qRound(currentBrightness * 100.0 / maxBrightness),
+            100);
+        m_displayBrightnessAvailable = true;
+        m_brightnessBackend = BrightnessBackend::DdcUtil;
+        m_displayBrightnessStatus = QStringLiteral("HDMI monitor hardware control ready (DDC/CI)");
+        emit displayBrightnessChanged();
+        return true;
+    }
+
+    m_xrandrPath = QStandardPaths::findExecutable(QStringLiteral("xrandr"));
+    const bool runningWayland =
+        qEnvironmentVariable("XDG_SESSION_TYPE").compare(
+            QStringLiteral("wayland"),
+            Qt::CaseInsensitive) == 0;
+    QString xrandrError;
+    QString outputName;
+    double xrandrBrightness = 1.0;
+    if (!runningWayland
+        && !m_xrandrPath.isEmpty()
+        && findXrandrOutput(
+            m_xrandrPath,
+            outputName,
+            xrandrBrightness,
+            xrandrError))
+    {
+        m_xrandrOutputName = outputName;
+        m_displayBrightness = qBound(
+            1,
+            qRound(xrandrBrightness * 100.0),
+            100);
+        m_displayBrightnessAvailable = true;
+        m_brightnessBackend = BrightnessBackend::Xrandr;
+        m_displayBrightnessStatus =
+            QStringLiteral("Software brightness control ready (X11)");
+        emit displayBrightnessChanged();
+        return true;
+    }
+
     m_displayBrightnessAvailable = false;
-    m_displayBrightnessStatus =
-        QStringLiteral("No adjustable backlight detected on this display");
+    if (m_ddcutilPath.isEmpty())
+    {
+        m_displayBrightnessStatus =
+            QStringLiteral("HDMI brightness needs DDC/CI with ddcutil, or an X11 session");
+    }
+    else if (!ddcError.isEmpty())
+    {
+        m_displayBrightnessStatus =
+            QStringLiteral("DDC/CI unavailable: %1").arg(ddcError);
+    }
+    else
+    {
+        m_displayBrightnessStatus =
+            QStringLiteral("No DDC/CI monitor or usable X11 display found");
+    }
 #else
+    m_brightnessBackend = BrightnessBackend::None;
     m_displayBrightnessFilePath.clear();
     m_maxDisplayBrightness = 0;
     m_displayBrightnessAvailable = false;
@@ -103,10 +363,86 @@ bool SystemDiagnosis::setDisplayBrightness(int percent)
         return false;
     }
 
-    if (m_displayBrightnessFilePath.isEmpty()
+    if (m_brightnessBackend == BrightnessBackend::None
         && !refreshDisplayBrightness())
     {
         return false;
+    }
+
+    if (m_brightnessBackend == BrightnessBackend::DdcUtil)
+    {
+        const qint64 hardwareValue =
+            (static_cast<qint64>(percent) * m_maxDisplayBrightness + 50) / 100;
+        QString output;
+        QString errorMessage;
+        if (!runUtility(
+                m_ddcutilPath,
+                {QStringLiteral("--display"), QString::number(m_ddcDisplayNumber),
+                 QStringLiteral("setvcp"), QStringLiteral("10"),
+                 QString::number(hardwareValue)},
+                7000,
+                output,
+                errorMessage))
+        {
+            m_displayBrightnessStatus =
+                QStringLiteral("Cannot set HDMI brightness through DDC/CI: %1")
+                    .arg(errorMessage);
+            qWarning() << m_displayBrightnessStatus;
+            emit displayBrightnessChanged();
+            return false;
+        }
+
+        int actualBrightness = static_cast<int>(hardwareValue);
+        int maximum = m_maxDisplayBrightness;
+        if (readDdcBrightness(
+                m_ddcutilPath,
+                m_ddcDisplayNumber,
+                actualBrightness,
+                maximum,
+                errorMessage))
+        {
+            m_maxDisplayBrightness = maximum;
+        }
+
+        m_displayBrightness = qBound(
+            0,
+            qRound(actualBrightness * 100.0 / m_maxDisplayBrightness),
+            100);
+        m_displayBrightnessStatus =
+            QStringLiteral("HDMI monitor brightness set to %1% (DDC/CI)")
+                .arg(m_displayBrightness);
+        emit displayBrightnessChanged();
+        return true;
+    }
+
+    if (m_brightnessBackend == BrightnessBackend::Xrandr)
+    {
+        const QString xrandrBrightness =
+            QString::number(qMax(0.01, percent / 100.0), 'f', 2);
+        QString output;
+        QString errorMessage;
+        if (!runUtility(
+                m_xrandrPath,
+                {QStringLiteral("--output"), m_xrandrOutputName,
+                 QStringLiteral("--brightness"), xrandrBrightness},
+                4000,
+                output,
+                errorMessage))
+        {
+            m_displayBrightnessStatus =
+                QStringLiteral("Cannot set X11 display brightness: %1")
+                    .arg(errorMessage);
+            qWarning() << m_displayBrightnessStatus;
+            emit displayBrightnessChanged();
+            return false;
+        }
+
+        m_displayBrightness = percent;
+        m_displayBrightnessStatus =
+            QStringLiteral("Software brightness set to %1% (X11)")
+                .arg(m_displayBrightness);
+        emit displayBrightnessChanged();
+        return true;
     }
 
     const qint64 hardwareValue =
