@@ -72,6 +72,7 @@ Popup {
 
     signal createUserRequested(string userType, string username, string password)
     signal clearRequested()
+    signal adminCreated()
 
     // =====================================================
     // QT 6.5 KEYBOARD FIX
@@ -752,7 +753,6 @@ Popup {
 
                             if (success)
                             {
-
                                 // ================= USER CREATED AUDIT =================
 
                                 // Current logged-in user (creator)
@@ -816,6 +816,8 @@ Popup {
                                     )
                                 }
 
+                                if (createUserPopup.adminCreationOnly)
+                                    createUserPopup.adminCreated()
 
                                 GlobalState.loginKeyboardRequest = false
                                 GlobalState.activeInputField = null

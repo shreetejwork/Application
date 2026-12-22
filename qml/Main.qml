@@ -44,6 +44,15 @@ ApplicationWindow {
         adminCreationOnly: true
         scale: Math.min(root.width / 1024, root.height / 600)
         globalTopBar: mainTopBar
+
+        onAdminCreated: {
+            if (!databaseManager.clearSetupHistoryPreservingToday()) {
+                console.error("Admin was created, but startup history cleanup failed.")
+                if (mainTopBar && mainTopBar.showNotification)
+                    mainTopBar.showNotification(
+                                "Admin created, but setup could not be completed")
+            }
+        }
     }
 
     Timer {

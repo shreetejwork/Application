@@ -136,6 +136,7 @@ public:
         const QString &toDate);
 
     Q_INVOKABLE bool clearAuditTrail();
+    Q_INVOKABLE bool clearSetupHistoryPreservingToday();
 
     // =====================================================
     // BATCH

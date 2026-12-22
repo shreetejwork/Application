@@ -2638,6 +2638,69 @@ bool DatabaseManager::clearAuditTrail()
     return true;
 }
 
+bool DatabaseManager::clearSetupHistoryPreservingToday()
+{
+    QSqlDatabase db = QSqlDatabase::database();
+    if (!db.transaction())
+    {
+        qWarning() << "Failed to begin initial admin history cleanup:"
+                   << db.lastError().text();
+        return false;
+    }
+
+    const auto rollback = [&db]() {
+        if (!db.rollback())
+            qWarning() << "Failed to roll back initial admin history cleanup:"
+                       << db.lastError().text();
+    };
+
+    const auto executeDelete = [&db](const QString &sql) {
+        QSqlQuery query(db);
+        if (query.exec(sql))
+            return true;
+
+        qWarning() << "Initial admin history cleanup failed:"
+                   << query.lastError().text();
+        return false;
+    };
+
+    if (!executeDelete("DELETE FROM batchreportevents")
+        || !executeDelete("DELETE FROM batchreportmain")
+        || !executeDelete(
+            "DELETE FROM sqlite_sequence "
+            "WHERE name IN ('batchreportevents', 'batchreportmain')"))
+    {
+        rollback();
+        return false;
+    }
+
+    QSqlQuery auditQuery(db);
+    auditQuery.prepare(
+        "DELETE FROM audittrailreport "
+        "WHERE COALESCE(date(substr(date, 7, 4) || '-' || "
+        "substr(date, 4, 2) || '-' || substr(date, 1, 2)), '') <> ?");
+    auditQuery.addBindValue(QDate::currentDate().toString(Qt::ISODate));
+
+    if (!auditQuery.exec())
+    {
+        qWarning() << "Failed to remove old audit trail records:"
+                   << auditQuery.lastError().text();
+        rollback();
+        return false;
+    }
+
+    if (!db.commit())
+    {
+        qWarning() << "Failed to commit initial admin history cleanup:"
+                   << db.lastError().text();
+        rollback();
+        return false;
+    }
+
+    qDebug() << "Initial admin history cleanup completed; today's audit records were preserved.";
+    return true;
+}
+
 //==================== Batch Report =======================
 
 int DatabaseManager::createBatchReport(
