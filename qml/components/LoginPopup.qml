@@ -1103,6 +1103,7 @@ Popup {
                                     return
 
 
+                                passwordInput.text = ""
                                 loginPopup.errorText =
                                         "Invalid password"
 
@@ -1198,9 +1199,11 @@ Popup {
     function onLoginFailure(username) {
         // Guard: don't record an attempt if already blocked
         if (loginPopup.isUserBlocked(username)) {
+            passwordInput.text = ""
             loginPopup.refreshErrorForUser(username)
             return
         }
+        passwordInput.text = ""
         loginPopup.registerFailedAttempt(username)
     }
 }

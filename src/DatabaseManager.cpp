@@ -2689,6 +2689,41 @@ bool DatabaseManager::clearSetupHistoryPreservingToday()
         return false;
     }
 
+    QSqlQuery retainedQuery(db);
+    if (!retainedQuery.exec(
+            "SELECT rowid FROM audittrailreport "
+            "ORDER BY "
+            "date(substr(date, 7, 4) || '-' || "
+            "substr(date, 4, 2) || '-' || substr(date, 1, 2)) ASC, "
+            "time ASC, rowid ASC"))
+    {
+        qWarning() << "Failed to read retained audit trail records:"
+                   << retainedQuery.lastError().text();
+        rollback();
+        return false;
+    }
+
+    int serialNumber = 1;
+    QSqlQuery updateSerialQuery(db);
+
+    while (retainedQuery.next())
+    {
+        updateSerialQuery.prepare(
+            "UPDATE audittrailreport SET sr_no = ? WHERE rowid = ?");
+        updateSerialQuery.addBindValue(serialNumber++);
+        updateSerialQuery.addBindValue(retainedQuery.value(0));
+
+        if (!updateSerialQuery.exec())
+        {
+            qWarning() << "Failed to renumber retained audit trail records:"
+                       << updateSerialQuery.lastError().text();
+            rollback();
+            return false;
+        }
+
+        updateSerialQuery.finish();
+    }
+
     if (!db.commit())
     {
         qWarning() << "Failed to commit initial admin history cleanup:"
